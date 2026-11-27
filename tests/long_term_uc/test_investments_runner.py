@@ -20,6 +20,7 @@ from src.include_runner.investments_runner import (
     parse_country_json_file,
     load_country_capacities,
     collect_investment_files,
+    resolve_investment_files_and_source,
     write_country_json,
     update_europe_params,
     display_multi_country_summary,
@@ -235,6 +236,57 @@ class TestInvestmentsRunnerParsing:
             json_files = collect_investment_files(tmpdir, extension=".json")
             assert f_json in json_files
             assert f_txt not in json_files
+
+    def test_resolve_investment_files_and_source_auto_fallback_to_json(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Only JSON files present, no TXT files
+            f_json = os.path.join(tmpdir, "france_europe1.json")
+            with open(f_json, "w") as fp:
+                fp.write("{}")
+
+            files, mode, targets = resolve_investment_files_and_source(raw_targets=[tmpdir])
+            assert f_json in files
+            assert mode == "json"
+            assert targets == [tmpdir]
+
+    def test_resolve_investment_files_and_source_prefers_txt_when_both_present(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            f_txt = os.path.join(tmpdir, "france_europe1.txt")
+            f_json = os.path.join(tmpdir, "france_europe1.json")
+            with open(f_txt, "w") as fp:
+                fp.write("nuclear: 50000")
+            with open(f_json, "w") as fp:
+                fp.write("{}")
+
+            files, mode, targets = resolve_investment_files_and_source(raw_targets=[tmpdir])
+            assert f_txt in files
+            assert f_json not in files
+            assert mode == "txt"
+
+    def test_resolve_investment_files_and_source_explicit_source_txt(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Only JSON present, but user explicitly asked for txt
+            f_json = os.path.join(tmpdir, "france_europe1.json")
+            with open(f_json, "w") as fp:
+                fp.write("{}")
+
+            files, mode, targets = resolve_investment_files_and_source(raw_targets=[tmpdir], source_mode="txt")
+            assert files == []
+            assert mode == "txt"
+
+    def test_resolve_investment_files_and_source_explicit_source_json(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            f_txt = os.path.join(tmpdir, "france_europe1.txt")
+            f_json = os.path.join(tmpdir, "france_europe1.json")
+            with open(f_txt, "w") as fp:
+                fp.write("nuclear: 50000")
+            with open(f_json, "w") as fp:
+                fp.write("{}")
+
+            files, mode, targets = resolve_investment_files_and_source(raw_targets=[tmpdir], source_mode="json")
+            assert f_json in files
+            assert f_txt not in files
+            assert mode == "json"
 
 
 class TestInvestmentsRunnerEuropeModeExclusivity:

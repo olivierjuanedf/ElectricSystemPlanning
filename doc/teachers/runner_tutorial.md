@@ -11,8 +11,9 @@ This document describes how the **Investment Runner** (`main_runner.py`) works. 
 The runner can operate with two data sources:
 - **TXT mode (default)**: collects investment text files from student groups (e.g., `input/runner/france_europe1.txt`, `input/runner/france_europe2.txt`...), parses them, and automatically updates the corresponding `input/long_term_uc/countries/{country}.json` files.
 - **JSON mode**: uses country JSON files (e.g., `input/runner/france_europe1.json`, `input/runner/france_europe2.json`, or in `input/long_term_uc/countries/`).
+- **Automatic Fallback to JSON**: if no `.txt` files are present in `input/runner/`, the runner automatically detects and loads `.json` files without needing an explicit `--source json` flag.
 
-### Dual Europe Support (Europe 1 & Europe 2)
+### Dual Europe Support & Single Europe Execution
 The runner supports two European configurations or competing scenario mixes:
 - Filename pattern: `{country}_europe1.{txt|json}` and `{country}_europe2.{txt|json}`.
 - If both `europe1` and `europe2` are present, the runner:
@@ -24,10 +25,24 @@ The runner supports two European configurations or competing scenario mixes:
      - `output/runner/comparison_europe1_vs_europe2_YYYYMMDD_HHMMSS.json` (timestamped metrics)
      - `output/runner/comparison_europe1_vs_europe2_latest.txt` (latest text table)
      - `output/runner/comparison_europe1_vs_europe2_latest.json` (latest metrics)
-  5. Automatically computes, displays, and saves the **simulation evolution history** across successive runs for Europe 1 (and for each country) to:
-     - `output/runner/history_evolutions_europe1.txt`
-     - `output/runner/history_evolutions_europe1.json`
-- If only one Europe is present (or without suffix), the runner executes that single Europe and displays the standard dashboard.
+  5. Automatically computes, displays, and saves the **simulation evolution history** across successive runs for Europe 1 and Europe 2 (and for each country) to:
+     - `output/runner/history_evolutions_europe1.txt` / `.json`
+     - `output/runner/history_evolutions_europe2.txt` / `.json`
+- **Simulating a Single Europe**:
+  - You can restrict execution to a single European configuration using the `--europe` CLI argument (e.g., `python main_runner.py --europe europe1` or `python main_runner.py --europe europe2`).
+  - If the collection folder contains files for only one Europe (e.g., only `*_europe1.txt`, or files without suffix such as `france.txt` which default to `europe1`), the runner automatically detects this and runs that single Europe without requiring extra flags.
+  - In single Europe mode, the runner executes the simulation, benchmarks it against official ERAA 2025 and 2033 baselines in the 4-way dashboard, displays the full multi-country detailed summary table, and tracks successive simulation history.
+
+### Simulation Years & Time Horizon at a Glance
+The runner coordinates three distinct year dimensions:
+1. **Target Year / Planning Horizon (`target_year`) - Default: `2033`**:
+   - Defines the macroeconomic horizon, baseline generation capacities, fuel and CO2 commodity prices, and grid topology from the ENTSO-E ERAA database.
+   - Configured via `"selected_target_year"` in `input/long_term_uc/elec-europe_params_to-be-modif.json` (options: `2025` or `2033`).
+2. **Climatic Year (`climatic_year`) - Default: `1989`**:
+   - Represents the historical weather conditions used for hourly renewable capacity factor profiles (wind onshore/offshore, solar PV, hydro inflows) and temperature-dependent electricity demand.
+   - Configured via `"selected_climatic_year"` in `input/long_term_uc/elec-europe_params_to-be-modif.json` or overridden via CLI `--climatic-year <year>` / `--cy <year>` (options: `1982`, `1989`, `1996`, `2003`, `2010`, `2016`). ENTSO-E selects 1989 as the median/reference climate year.
+3. **Calendar Period (`period_start` / `period_end`) - Normalized `1900`**:
+   - The hourly time index in the PyPSA model is normalized to year `1900` (`"1900/1/1"` to `"1901/1/1"`, 8,760 hours in a standard non-leap year). In debug mode (`--test`), it covers a 2-week window (`"1900/1/1"` to `"1900/1/15"`).
 
 In all cases, the `main_runner.py` script:
    - Discovers and validates files for each country (non-negative capacities in MW).
@@ -152,8 +167,46 @@ python main_runner.py --dry-run
 python main_runner.py txt --dry-run
 ```
 
-### Specifying the Climatic Year (`--climatic-year` / `--cy`)
-You can specify which deterministic climatic year to simulate (valid ERAA years: `1982`, `1989`, `1996`, `2003`, `2010`, `2016`):
+### Simulating a Single Europe (`--europe europe1` | `--europe europe2`)
+By default, when files for both Europe 1 and Europe 2 are present in `input/runner/`, the runner performs a sequential dual-run and displays the comparative dashboard.
+
+To execute only one European configuration, use the `--europe` CLI argument:
+```bash
+# Simulate only Europe 1:
+python main_runner.py --europe europe1
+
+# Simulate only Europe 2:
+python main_runner.py --europe europe2
+
+# Combine with dry-run to preview/update JSONs without launching the solver:
+python main_runner.py --europe europe1 --dry-run
+```
+
+**Automatic Fallback:**
+If `input/runner/` contains files only for one Europe (for example, only `*_europe1.txt`, or legacy filenames without suffix like `france.txt` which automatically attribute to `europe1`), the runner automatically detects this and runs that single Europe without requiring `--europe`.
+
+**What Single Europe Mode Outputs:**
+1. Updates the country files `input/long_term_uc/countries/{country}.json` for that Europe only.
+2. Runs the full PyPSA European grid optimization (`my_little_europe_lt_uc.py`).
+3. Computes and displays the **4-Way Comparison Dashboard** against official ERAA 2025 and 2033 baselines (unless `--no-compare-eraa` is specified).
+4. Prints the detailed **multi-country summary table** (ENS, failure hours, OPEX, annualized CAPEX, total system cost, €/MWh, CO2 emissions per country).
+5. Appends the run metrics to the incremental evolution history file (`output/runner/history_evolutions_europe1.txt` or `europe2.txt`).
+
+### Simulation Years & Default Configuration
+
+The runner coordinates three distinct year dimensions. Below is the summary of default values and configuration methods:
+
+| Dimension | Default Value | Configuration Source | CLI Override Flag | Valid ERAA Values | Purpose / Modeling Impact |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Target Year** (`target_year`) | **`2033`** | `input/long_term_uc/elec-europe_params_to-be-modif.json` (`selected_target_year`) | N/A (edit config JSON) | `2025`, `2033` | Macroeconomic planning horizon; sets baseline generation fleet, fuel commodity prices, CO2 tax rate, and transmission interconnections. |
+| **Climatic Year** (`climatic_year`) | **`1989`** | `input/long_term_uc/elec-europe_params_to-be-modif.json` (`selected_climatic_year`) | `--climatic-year <Y>` or `--cy <Y>` | `1982`, `1989`, `1996`, `2003`, `2010`, `2016` | Historical weather chronicle; supplies hourly profiles for wind (onshore/offshore), solar PV, hydro inflows, and temperature-sensitive demand. `1989` is the median/reference year selected by ENTSO-E. |
+| **Calendar Period** (`period`) | **`1900/1/1` to `1901/1/1`** (8,760 h) | `input/long_term_uc/elec-europe_params_to-be-modif.json` (`uc_period_start`, `uc_period_end`) | `--period-start`, `--period-end`, or `--test` | Any valid timestamp (`YYYY/MM/DD`) | PyPSA hourly optimization calendar normalized on year 1900 (standard non-leap year). Fast test mode (`--test`) runs the first 2 weeks (`1900/1/1` to `1900/1/15`, 336 h). |
+
+#### Target Year (Default: `2033`)
+By default, the runner sets the investment horizon to **2033**, matching the long-term European decarbonization milestone from ERAA 2023-2. To change the target year to 2025 (the initial European system baseline), update `"selected_target_year": 2025` in `input/long_term_uc/elec-europe_params_to-be-modif.json`.
+
+#### Climatic Year (Default: `1989` - `--climatic-year` / `--cy`)
+By default, the runner uses climatic year **1989**, recognized by ENTSO-E as the median/representative climate year across Europe. You can test adequacy and renewable intermittency under different historical weather conditions (such as cold spells, wind droughts, or heatwaves) via `--climatic-year` or `--cy`:
 ```bash
 # Run simulation using climatic year 2010:
 python main_runner.py --climatic-year 2010
@@ -163,19 +216,24 @@ python main_runner.py --cy 2010
 # Test mode for climatic year 2016 in dry-run:
 python main_runner.py --cy 2016 --test --dry-run
 ```
-The selected climatic year is automatically propagated to both Europe simulations and the ERAA baselines.
+The selected climatic year is automatically propagated to the European simulations and to the corresponding ERAA 2025 / 2033 cached baselines.
 
 ### Mode JSON (Direct Pre-configured Countries)
-Uses the existing JSON files in `input/long_term_uc/countries/` directly without rewriting them:
+Uses `.json` investment files from `input/runner/` (e.g. `france_europe1.json`) or directly from `input/long_term_uc/countries/`:
+
+> **Automatic Fallback**: If no `.txt` files exist in `input/runner/`, `python main_runner.py` automatically detects and uses `.json` files. You only need to explicitly specify `json` or `--source json` if both `.txt` and `.json` files are present simultaneously and you wish to prioritize the JSON files.
 
 ```bash
-# Run full European collective simulation using existing JSON files
+# Run full European collective simulation using JSON files:
+# (Automatic if no .txt files are present, or explicit via:)
 python main_runner.py json
 # or using the --source option:
 python main_runner.py --source json
 
 # Preview configuration without solving
 python main_runner.py json --dry-run
+# or in auto-mode (if only JSON files are present):
+python main_runner.py --dry-run
 ```
 
 ### Fast Debug Mode (`--test`)

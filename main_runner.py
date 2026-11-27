@@ -56,6 +56,7 @@ from src.include_runner.investments_runner import (
     parse_country_json_file,
     load_country_capacities,
     collect_investment_files,
+    resolve_investment_files_and_source,
     write_country_json,
     update_europe_params,
     run_simulation,
@@ -188,7 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--source",
         choices=["txt", "json"],
         default=None,
-        help="Source format to use: 'txt' (input/runner/*.txt) or 'json' (input/runner/*.json). Default: 'txt'",
+        help="Source format to use: 'txt' (input/runner/*.txt) or 'json' (input/runner/*.json). Default: auto (tries .txt first, falls back to .json if no .txt files exist)",
     )
     parser.add_argument(
         "--europe",
@@ -324,28 +325,20 @@ def main():
             source_mode = raw_targets[0].lower()
         raw_targets = []
 
-    # Default source mode is "txt" if not specified
-    if source_mode is None:
-        if raw_targets and all(f.endswith(".json") for f in raw_targets if os.path.isfile(f)):
-            source_mode = "json"
-        else:
-            source_mode = "txt"
+    was_explicit_source = source_mode is not None
 
-    if not raw_targets:
-        runner_dir = os.path.join("input", "runner")
-        if os.path.isdir(runner_dir):
-            raw_targets = [runner_dir]
-        elif source_mode == "json" and os.path.isdir(os.path.join("input", "long_term_uc", "countries")):
-            raw_targets = [os.path.join("input", "long_term_uc", "countries")]
-        else:
-            parser.print_help()
-            print(f"\nError: Directory '{runner_dir}' not found.")
-            sys.exit(1)
+    matched_files, source_mode, raw_targets = resolve_investment_files_and_source(
+        raw_targets=raw_targets,
+        source_mode=source_mode,
+        runner_dir=os.path.join("input", "runner"),
+        countries_dir=os.path.join("input", "long_term_uc", "countries"),
+    )
 
-    ext = ".json" if source_mode == "json" else ".txt"
-    matched_files = collect_investment_files(raw_targets, extension=ext)
+    if not was_explicit_source and source_mode == "json" and matched_files:
+        print("[INFO] No .txt investment files found in input/runner/. Automatically using .json files.")
 
     if not matched_files:
+        ext = ".json" if source_mode == "json" else ".txt"
         print(f"[!] No {ext} files found in: {raw_targets}")
         print(f"    Please place country files in input/runner/ (e.g., france_europe1{ext}, france_europe2{ext}...)")
         sys.exit(1)
