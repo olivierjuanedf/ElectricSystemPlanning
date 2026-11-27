@@ -712,6 +712,71 @@ def collect_investment_files(target: Union[str, List[str]], extension: str = ".t
     return []
 
 
+def resolve_investment_files_and_source(
+    raw_targets: Optional[List[str]] = None,
+    source_mode: Optional[str] = None,
+    runner_dir: str = "input/runner",
+    countries_dir: str = "input/long_term_uc/countries",
+) -> Tuple[List[str], str, List[str]]:
+    """
+    Resolve investment files, effective source mode ('txt' or 'json'), and resolved targets.
+
+    Behavior:
+    - If source_mode is explicitly provided ('txt' or 'json'), strictly collects files with that extension.
+    - If source_mode is not provided (None):
+      * If raw_targets consists only of .json files, source_mode becomes 'json'.
+      * Otherwise, attempts to collect .txt files first (default).
+      * If NO .txt files are found, automatically falls back to .json files.
+      * If targets were default (runner_dir) and no files are found there, falls back to countries_dir (.json).
+
+    Returns:
+        (matched_files, effective_source_mode, resolved_targets)
+    """
+    targets = list(raw_targets) if raw_targets else []
+    if not targets:
+        if os.path.isdir(runner_dir):
+            targets = [runner_dir]
+        elif source_mode == "json" and os.path.isdir(countries_dir):
+            targets = [countries_dir]
+        else:
+            targets = [runner_dir]
+
+    # Explicit source mode requested by user
+    if source_mode is not None:
+        ext = ".json" if source_mode == "json" else ".txt"
+        files = collect_investment_files(targets, extension=ext)
+        if source_mode == "json" and not files and targets == [runner_dir] and os.path.isdir(countries_dir):
+            fallback_files = collect_investment_files(countries_dir, extension=".json")
+            if fallback_files:
+                return fallback_files, "json", [countries_dir]
+        return files, source_mode, targets
+
+    # Implicit source mode (source_mode is None):
+    # Check if raw_targets consists only of existing .json files
+    all_explicit_files = [f for f in targets if os.path.isfile(f)]
+    if all_explicit_files and all(f.endswith(".json") for f in all_explicit_files) and len(all_explicit_files) == len(targets):
+        files = collect_investment_files(targets, extension=".json")
+        return files, "json", targets
+
+    # Try .txt first (default)
+    txt_files = collect_investment_files(targets, extension=".txt")
+    if txt_files:
+        return txt_files, "txt", targets
+
+    # If NO .txt files found: automatically fall back to .json files
+    json_files = collect_investment_files(targets, extension=".json")
+    if json_files:
+        return json_files, "json", targets
+
+    # If targets was default runner_dir, try countries_dir
+    if targets == [runner_dir] and os.path.isdir(countries_dir):
+        fallback_files = collect_investment_files(countries_dir, extension=".json")
+        if fallback_files:
+            return fallback_files, "json", [countries_dir]
+
+    return [], "txt", targets
+
+
 def get_selected_target_year(
     europe_params_path: str = "input/long_term_uc/elec-europe_params_to-be-modif.json",
     default: int = 2033,
