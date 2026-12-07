@@ -2,29 +2,27 @@
   "team": "germany",
   "selected_prod_types": {
     "germany": [
-      "wind_offshore",
-      "gas",
-      "batteries",
-      "oil",
       "wind_onshore",
+      "wind_offshore",
       "solar_pv",
-      "hydro_pump_storage_closed_loop",
-      "hydro_reservoir",
       "hydro_run_of_river",
+      "hydro_pump_storage_closed_loop",
+      "batteries",
+      "dsr",
+      "gas",
       "failure"
     ]
   },
   "capacities_tb_overwritten": {
     "germany": {
-      "wind_offshore": 105000.0,
-      "gas": 20000.0,
-      "batteries": 5000.0,
-      "oil": 1000.0,
-      "wind_onshore": 150000.0,
-      "solar_pv": 200000.0,
-      "hydro_pump_storage_closed_loop": 5000.0,
-      "hydro_reservoir": 1000.0,
-      "hydro_run_of_river": 4000.0
+      "wind_onshore": 100000.0,
+      "wind_offshore": 40000.0,
+      "solar_pv": 116000.0,
+      "hydro_run_of_river": 6000.0,
+      "hydro_pump_storage_closed_loop": 6000.0,
+      "batteries": 50000.0,
+      "dsr": 4500.0,
+      "gas": 36000.0
     }
   }
 }

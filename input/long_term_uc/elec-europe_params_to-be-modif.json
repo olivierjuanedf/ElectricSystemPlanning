@@ -1,17 +1,17 @@
 {
   "selected_climatic_year": 1989,
   "selected_countries": [
-    "benelux",
     "france",
+    "scandinavia",
     "germany",
-    "iberian-peninsula",
-    "italy",
     "poland",
-    "scandinavia"
+    "italy",
+    "benelux",
+    "iberian-peninsula"
   ],
   "selected_target_year": 2033,
   "mode": "europe",
-  "team": "benelux",
+  "team": "scandinavia",
   "uc_period_start": "1900/1/1",
   "uc_period_end": "1901/1/1",
   "failure_power_capa": 10000000000.0,
@@ -40,8 +40,8 @@
     "scandinavia2italy": 0,
     "scandinavia2iberian-peninsula": 0,
     "germany2italy": 0,
-    "scandinavia2poland": 1000,
-    "france2italy": 2000,
-    "france2germany": 15000
+    "scandinavia2germany": 13600,
+    "scandinavia2benelux": 2800,
+    "poland2scandinavia": 2600
   }
 }

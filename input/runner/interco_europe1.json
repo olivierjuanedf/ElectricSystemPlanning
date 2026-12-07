@@ -25,6 +25,9 @@
     "germany2italy": 0,
     "scandinavia2germany": 13600,
     "scandinavia2benelux": 2800,
-    "poland2scandinavia": 2600
+    "poland2scandinavia": 2600,
+    "france2germany": 9600,
+    "germany2poland": 9728,
+    "iberian-peninsula2france:": 7500
   }
 }
