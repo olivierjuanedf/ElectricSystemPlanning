@@ -10,6 +10,12 @@ from typing import Dict, List, Optional, Tuple, Union
 
 from src.common.constants.countries import set_country_trigram
 from src.common.constants.prod_types import ProdTypeNames
+from src.common.techno_economic import (
+    calc_crf,
+    calc_annualized_capex_per_mw,
+    compute_country_annualized_capex,
+    DEFAULT_TECH_PARAMS,
+)
 
 AVAILABLE_COUNTRIES: List[str] = [
     "benelux",
@@ -1070,42 +1076,6 @@ TECH_MAPPING: Dict[str, str] = {
     "biofuel": "Biomass",
 }
 
-# Reference techno-economic parameters (fallback if technology.json is missing or for storage/hydro assets)
-# CAPEX: EUR/MW, Lifetime: years, WACC: fraction
-DEFAULT_TECH_PARAMS: Dict[str, Dict[str, float]] = {
-    "nuclear": {"CAPEX": 4500e3, "Lifetime": 60, "WACC": 0.04},
-    "solar_pv": {"CAPEX": 500e3, "Lifetime": 20, "WACC": 0.05},
-    "wind_onshore": {"CAPEX": 1200e3, "Lifetime": 25, "WACC": 0.05},
-    "wind_offshore": {"CAPEX": 2200e3, "Lifetime": 25, "WACC": 0.08},
-    "hydro_run_of_river": {"CAPEX": 1600e3, "Lifetime": 50, "WACC": 0.04},
-    "hydro_reservoir": {"CAPEX": 2000e3, "Lifetime": 50, "WACC": 0.04},
-    "hydro_pondage": {"CAPEX": 1600e3, "Lifetime": 50, "WACC": 0.04},
-    "hydro_pump_storage_closed_loop": {"CAPEX": 1800e3, "Lifetime": 40, "WACC": 0.05},
-    "hydro_pump_storage_open_loop": {"CAPEX": 1500e3, "Lifetime": 40, "WACC": 0.05},
-    "batteries": {"CAPEX": 1200e3, "Lifetime": 15, "WACC": 0.06},  # 300 €/kWh * 4h * 1000 kW/MW
-    "dsr": {"CAPEX": 50e3, "Lifetime": 10, "WACC": 0.05},
-    "gas": {"CAPEX": 1000e3, "Lifetime": 30, "WACC": 0.08},
-    "oil": {"CAPEX": 500e3, "Lifetime": 20, "WACC": 0.08},
-    "coal": {"CAPEX": 1800e3, "Lifetime": 35, "WACC": 0.08},
-    "lignite": {"CAPEX": 1800e3, "Lifetime": 35, "WACC": 0.08},
-    "biofuel": {"CAPEX": 1500e3, "Lifetime": 40, "WACC": 0.08},
-    "others_fatal": {"CAPEX": 1000e3, "Lifetime": 25, "WACC": 0.05},
-    "failure": {"CAPEX": 0.0, "Lifetime": 1, "WACC": 0.0},
-}
-
-
-def calc_crf(wacc: float, lifetime: int) -> float:
-    """Capital Recovery Factor (CRF) / annuity factor."""
-    if wacc <= 0 or lifetime <= 0:
-        return 1.0 / max(lifetime, 1)
-    return wacc * ((1.0 + wacc) ** lifetime) / (((1.0 + wacc) ** lifetime) - 1.0)
-
-
-def calc_annualized_capex_per_mw(capex_eur_per_mw: float, wacc: float, lifetime: int) -> float:
-    """Calculate annualized CAPEX in EUR / MW / year."""
-    crf = calc_crf(wacc=wacc, lifetime=lifetime)
-    return capex_eur_per_mw * crf
-
 
 def get_country_capacities_from_json(country: str,
                                      countries_dir: str = "input/long_term_uc/countries") -> Dict[str, float]:
@@ -1119,50 +1089,6 @@ def get_country_capacities_from_json(country: str,
         return data.get("capacities_tb_overwritten", {}).get(country, {})
     except Exception:
         return {}
-
-
-def compute_country_annualized_capex(
-    capacities: Dict[str, float],
-    tech_data_path: str = "data/fuel_sources/technology.json",
-) -> Tuple[float, float]:
-    """
-    Compute total overnight CAPEX (EUR) and total annualized CAPEX (EUR/year)
-    for a dictionary of production asset capacities in MW.
-    Returns: (total_overnight_capex_eur, total_annualized_capex_eur_per_year)
-    """
-    tech_data: dict = {}
-    if os.path.isfile(tech_data_path):
-        try:
-            with open(tech_data_path, "r", encoding="utf-8") as f:
-                tech_data = json.load(f)
-        except Exception:
-            pass
-
-    total_overnight = 0.0
-    total_annualized = 0.0
-
-    for asset, capa_mw in capacities.items():
-        if capa_mw <= 0 or asset == ProdTypeNames.failure:
-            continue
-
-        tech_key = TECH_MAPPING.get(asset)
-        params = None
-        if tech_key and tech_key in tech_data:
-            params = tech_data[tech_key]
-        elif asset in DEFAULT_TECH_PARAMS:
-            params = DEFAULT_TECH_PARAMS[asset]
-
-        if not params:
-            continue
-
-        capex_per_mw = float(params.get("CAPEX", 0.0))
-        lifetime = int(params.get("Lifetime", 25))
-        wacc = float(params.get("WACC", 0.05))
-
-        total_overnight += capa_mw * capex_per_mw
-        total_annualized += capa_mw * calc_annualized_capex_per_mw(capex_per_mw, wacc, lifetime)
-
-    return total_overnight, total_annualized
 
 
 # Mapping from raw production types in ERAA generation-capa CSVs to model aggregate technologies

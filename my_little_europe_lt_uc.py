@@ -114,7 +114,7 @@ def get_needed_eraa_data(uc_run_params: UCRunParams, eraa_data_descr: ERAADatase
     eraa_dataset.complete_data()
 
     # apply demand adder, if data available for that
-    if len(uc_run_params.demand_adder_files) > 0:
+    if uc_run_params.demand_adder_files is not None and len(uc_run_params.demand_adder_files) > 0:
         eraa_dataset.apply_demand_adder(files=uc_run_params.demand_adder_files,
                                         selected_climatic_year=uc_run_params.selected_climatic_year,
                                         uc_period=(uc_run_params.uc_period_start, uc_run_params.uc_period_end))
@@ -384,7 +384,8 @@ def save_data_and_fig_results(pypsa_model: PypsaModel, uc_run_params: UCRunParam
         # set UC summary metrics (Energy Not Served, number of failure hours, costs)
         uc_summary_metrics = (
             uc_optimal_solution.set_uc_summary_metrics(network=pypsa_model.network, total_cost=objective_value,
-                                                       failure_penalty=uc_run_params.failure_penalty)
+                                                       failure_penalty=uc_run_params.failure_penalty,
+                                                       compute_fixed_costs=uc_run_params.compute_fixed_costs)
         )
         uc_summary_metrics.json_dump(year=uc_run_params.selected_target_year,
                                      climatic_year=uc_run_params.selected_climatic_year,
