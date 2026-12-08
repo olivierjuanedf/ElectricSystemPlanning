@@ -89,6 +89,7 @@ class UCRunParams:
     # plot stock SoC in per-unit (of energy capacity
     plot_stock_soc_in_pu: bool = True
     plot_link_capa_saturation: bool = False
+    compute_fixed_costs: bool = False
 
     def __repr__(self):
         repr_sep = '\n- '

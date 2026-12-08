@@ -216,6 +216,8 @@ def is_column_constant(df: pd.DataFrame, col_name: str, value: float, atol: floa
 
 def build_timeseries_df(data: dict[str, np.ndarray], dates, key_col_name: str = "key",
                         value_col_name: str = "value", date_col: str = "date") -> pd.DataFrame:
+    if not data:
+        return pd.DataFrame(columns=[date_col, key_col_name, value_col_name])
     dfs = []
     n_dates = len(dates)
     for key, values in data.items():
@@ -224,6 +226,8 @@ def build_timeseries_df(data: dict[str, np.ndarray], dates, key_col_name: str = 
 
         dfs.append(pd.DataFrame({key_col_name: n_dates * [key], date_col: dates, value_col_name: values}))
 
+    if not dfs:
+        return pd.DataFrame(columns=[date_col, key_col_name, value_col_name])
     df = pd.concat(dfs, ignore_index=True)
     cols_order = [date_col, key_col_name, value_col_name]
 

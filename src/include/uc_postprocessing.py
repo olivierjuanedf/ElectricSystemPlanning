@@ -28,6 +28,7 @@ from src.common.long_term_uc_io import FigNamesPrefix, get_output_figure, get_fi
     get_storage_opt_dec_file, get_marginal_prices_file, get_link_flow_opt_dec_file, get_uc_summary_file, \
     get_link_capa_dual_vars_file, get_custom_const_dual_vars_file
 from src.common.plot_params import PlotParams
+from src.common.techno_economic import compute_system_fixed_costs
 from src.utils.basic_utils import format_with_spaces, get_default_values, dict_to_str
 from src.utils.df_utils import rename_df_columns, sort_out_cols_with_zero_values, is_column_constant, \
     build_timeseries_df
@@ -141,6 +142,17 @@ class UCSummaryMetrics:
     per_country_co2_emissions: Dict[str, float] = None
     per_country_production: Dict[str, float] = None  # in GWh, without failure
     total_production: float = None  # in GWh, without failure
+    # Fixed and Investment costs (optional, when compute_fixed_costs=True)
+    total_overnight_capex: float = None  # in M€
+    total_annualized_capex: float = None  # in M€/year
+    total_fom_cost: float = None  # in M€/year
+    total_fixed_cost: float = None  # generation + interco fixed costs, in M€/year
+    total_interco_fixed_cost: float = None  # in M€/year
+    total_system_cost: float = None  # total operational cost + total fixed cost, in M€/year
+    per_country_overnight_capex: Dict[str, float] = None  # in M€
+    per_country_annualized_capex: Dict[str, float] = None  # in M€/year
+    per_country_fom_cost: Dict[str, float] = None  # in M€/year
+    per_country_fixed_cost: Dict[str, float] = None  # in M€/year
 
     def __repr__(self, europe_name: str = None) -> str:
         metric_sep = '\n-> '
@@ -173,6 +185,35 @@ class UCSummaryMetrics:
             uc_summary_metrics_str += \
                 (f'{metric_sep}PER COUNTRY total CO2 emissions ({self.CO2_EMIS_UNIT}): '
                  f'{dict_to_str(d=self.per_country_co2_emissions, nbers_with_spaces=True)}')
+        if self.total_annualized_capex is not None:
+            overnight_b = (self.total_overnight_capex / 1000.0) if self.total_overnight_capex is not None else 0.0
+            uc_summary_metrics_str += \
+                (f'{metric_sep}Total annualized CAPEX (Europe, {self.COST_UNIT}/year): '
+                 f'{format_with_spaces(number=self.total_annualized_capex)} (Total overnight: ~{overnight_b:,.1f} B€)')
+        if self.total_fom_cost is not None:
+            uc_summary_metrics_str += \
+                (f'{metric_sep}Total Fixed O&M (FOM) (Europe, {self.COST_UNIT}/year): '
+                 f'{format_with_spaces(number=self.total_fom_cost)}')
+        if self.total_interco_fixed_cost is not None:
+            uc_summary_metrics_str += \
+                (f'{metric_sep}Total Interconnection fixed cost ({self.COST_UNIT}/year): '
+                 f'{format_with_spaces(number=self.total_interco_fixed_cost)}')
+        if self.total_fixed_cost is not None:
+            uc_summary_metrics_str += \
+                (f'{metric_sep}Total fixed cost (gen.+interco., Europe, {self.COST_UNIT}/year): '
+                 f'{format_with_spaces(number=self.total_fixed_cost)}')
+        if self.total_system_cost is not None:
+            uc_summary_metrics_str += \
+                (f'{metric_sep}Total system cost (OPEX + Fixed costs, Europe, {self.COST_UNIT}/year): '
+                 f'{format_with_spaces(number=self.total_system_cost)}')
+        if self.per_country_annualized_capex is not None:
+            uc_summary_metrics_str += \
+                (f'{metric_sep}PER COUNTRY annualized CAPEX ({self.COST_UNIT}/year): '
+                 f'{dict_to_str(d=self.per_country_annualized_capex, nbers_with_spaces=True)}')
+        if self.per_country_fixed_cost is not None:
+            uc_summary_metrics_str += \
+                (f'{metric_sep}PER COUNTRY total fixed cost ({self.COST_UNIT}/year): '
+                 f'{dict_to_str(d=self.per_country_fixed_cost, nbers_with_spaces=True)}')
         return uc_summary_metrics_str
 
     def json_dump(self, year: int, climatic_year: int, start_horizon: datetime, country: str = 'europe',
@@ -361,6 +402,10 @@ class UCOptimalSolution:
         model = network.model
         check_dual_avail(model)
 
+        if PypsaOptimConstNames.link_ub not in model.constraints:
+            self.link_capa_dual = {}
+            return
+
         link_ub_constraint = model.constraints[PypsaOptimConstNames.link_ub]
         duals = link_ub_constraint.dual
         self.link_capa_dual = duals_to_link_dual_dict(duals)
@@ -379,7 +424,12 @@ class UCOptimalSolution:
                   start_horizon: datetime, toy_model_output: bool = False, rm_all_zero_curves: bool = True,
                   include_storage: bool = False, output_tag: str = None):
         """
-        Plot 'stack' of optimized production profiles
+        Plot 'stack' of optimized production profiles.
+
+        Note: For renewable generators (RES: solar_pv, wind_onshore, wind_offshore),
+        the plotted curves represent the effective dispatched production p (i.e. generation
+        injected into the network after optimal curtailment by the solver), and not the theoretical
+        maximum available potential (CF * capa).
         """
         # catch DeprecationWarnings TODO: fix/more robust way to catch them?
         with ((warnings.catch_warnings())):
@@ -1012,7 +1062,7 @@ class UCOptimalSolution:
             current_prod_var_opt = self.get_prod_given_bus(bus_name=country)
             if is_operational_cost:
                 # drop failure column from df TODO: set failure column name from constants (functions)
-                current_prod_var_opt = current_prod_var_opt.drop(f'{country}_failure', axis=1)
+                current_prod_var_opt = current_prod_var_opt.drop(f'{country}_failure', axis=1, errors='ignore')
             per_country_total_cost[country] = (
                 float(current_prod_var_opt.multiply(snapshot_weightings, axis=0)
                       .multiply(marginal_costs, axis=1).sum().sum())
@@ -1035,7 +1085,8 @@ class UCOptimalSolution:
         return per_country_prod
 
     def set_uc_summary_metrics(self, network: pypsa.Network, total_cost: float,
-                               failure_penalty: float = None) -> UCSummaryMetrics:
+                               failure_penalty: float = None,
+                               compute_fixed_costs: bool = False) -> UCSummaryMetrics:
         logging.info('Set UC summary metrics')
         failure_prod_cols = [col for col in self.prod.columns if col.endswith('_failure')]
         df_failure_opt = self.prod[failure_prod_cols]
@@ -1081,6 +1132,34 @@ class UCOptimalSolution:
         cost_conversion_factor = 1e-6
         co2_emis_conversion_factor = 1e-3
         energy_conversion_factor = 1e-3
+
+        total_overnight_capex = None
+        total_annualized_capex = None
+        total_fom_cost = None
+        total_fixed_cost = None
+        total_interco_fixed_cost = None
+        total_system_cost = None
+        per_country_overnight_capex = None
+        per_country_annualized_capex = None
+        per_country_fom_cost = None
+        per_country_fixed_cost = None
+
+        if compute_fixed_costs:
+            fc_dict = compute_system_fixed_costs(network=network)
+            total_overnight_capex = fc_dict["total_overnight_capex"]
+            total_annualized_capex = fc_dict["total_annualized_capex"]
+            total_fom_cost = fc_dict["total_fom_cost"]
+            total_fixed_cost = fc_dict["total_fixed_cost"]
+            total_interco_fixed_cost = fc_dict["total_interco_fixed_cost"]
+            total_ope_m = (int(eur_total_ope_cost * cost_conversion_factor)
+                           if eur_total_ope_cost is not None
+                           else int(total_cost * cost_conversion_factor))
+            total_system_cost = round(total_ope_m + total_fixed_cost, 2)
+            per_country_overnight_capex = fc_dict["per_country_overnight_capex"]
+            per_country_annualized_capex = fc_dict["per_country_annualized_capex"]
+            per_country_fom_cost = fc_dict["per_country_fom_cost"]
+            per_country_fixed_cost = fc_dict["per_country_fixed_cost"]
+
         return UCSummaryMetrics(
             per_country_ens={c: val * ens_conversion_factor for c, val in per_country_ens.items()},
             per_country_n_failure_hours=per_country_n_failure_h,
@@ -1093,4 +1172,14 @@ class UCOptimalSolution:
             per_country_co2_emissions={c: int(val * co2_emis_conversion_factor) for
                                        c, val in per_country_co2_emissions.items()},
             per_country_production={c: int(val * energy_conversion_factor) for c, val in per_country_prod.items()},
-            total_production=int(total_prod * energy_conversion_factor))
+            total_production=int(total_prod * energy_conversion_factor),
+            total_overnight_capex=total_overnight_capex,
+            total_annualized_capex=total_annualized_capex,
+            total_fom_cost=total_fom_cost,
+            total_fixed_cost=total_fixed_cost,
+            total_interco_fixed_cost=total_interco_fixed_cost,
+            total_system_cost=total_system_cost,
+            per_country_overnight_capex=per_country_overnight_capex,
+            per_country_annualized_capex=per_country_annualized_capex,
+            per_country_fom_cost=per_country_fom_cost,
+            per_country_fixed_cost=per_country_fixed_cost)
