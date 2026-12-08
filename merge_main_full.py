@@ -52,6 +52,7 @@ PARTIALLY_EXCLUDED_DIRS = {
 
 # Individual files to exclude
 EXCLUDED_FILES: List[str] = [
+    "merge_main_full.py",  # Merging script is only kept on 'main-full'
     "main_runner.py",
     "my_little_europe_data_analysis.py",
     "my_toy_ex_italy.py",
@@ -61,7 +62,6 @@ EXCLUDED_FILES: List[str] = [
 
 # Protected files that must NEVER be deleted
 PROTECTED_FILES: Set[str] = {
-    "merge_main_full.py",
     "doc/data-analysis/datacrunch_notebook.md",
     "README_students.md",
     "my_toy_ex_country.py",
@@ -289,6 +289,11 @@ def main():
         help="Perform merge and cleanup without creating the final commit",
     )
     parser.add_argument(
+        "--no-switch-back",
+        action="store_true",
+        help="Stay on the target branch after successful commit instead of returning to the initial branch",
+    )
+    parser.add_argument(
         "-m",
         "--message",
         default="Merge branch '{source}' into {target} (excluding teacher/dev files)",
@@ -432,6 +437,12 @@ def main():
         rev_proc = run_cmd(["git", "rev-parse", "--short", "HEAD"], cwd=root)
         log_info(f"HEAD commit    : {rev_proc.stdout.strip()}")
         log_info(f"Total files    : {len(staged_files)}")
+
+        # Switch back to initial/source branch so merge_main_full.py remains present on working branch
+        if not args.no_switch_back and initial_branch != args.target:
+            log_info(f"Switching back to branch '{initial_branch}'...")
+            run_cmd(["git", "checkout", initial_branch], cwd=root)
+            log_success(f"Returned to branch '{initial_branch}'.")
     else:
         log_error(f"Error during commit:\n{commit_proc.stderr}")
         sys.exit(1)
