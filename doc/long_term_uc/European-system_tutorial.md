@@ -102,9 +102,12 @@ consumption (pumping, charging) and "State-of-Charge" (water/battery level) in *
 
 * ([figures](../../output/long_term_uc/figures)) A **"cumulated (stacked) vision" of the production**, in *prod_{country}_{TY and CY}_{start date}.png* files.
 
-    Ex: see [prod_france_2033_cy1989_1900-01-01.png](../../output/long_term_uc/figures/figure_example/prod_france_2033_cy1989_1900-01-01.png) for France.
+  N.B. For RES production, data plotted is the effective production; it is obtained by subtracting curtailed quantity from the potential production (this last quantity being equal to the installed capacity multiplied by the capacity factor profile). 
+  
+  Ex: see [prod_france_2033_cy1989_1900-01-01.png](../../output/long_term_uc/figures/figure_example/prod_france_2033_cy1989_1900-01-01.png) for France.
 
-* ([figures](../../output/long_term_uc/figures)) **Stock State-of-CHarge (SoC)**, in *stock_soc_{country}_{TY and CY}_{strat date}.png* files.
+
+* ([figures](../../output/long_term_uc/figures)) **Stock State-of-Charge (SoC)**, in *stock_soc_{country}_{TY and CY}_{strat date}.png* files.
 
     Ex: see [stock_soc_france_2033_cy1989_1900-01-01.png](../../output/long_term_uc/figures/figure_example/stock_soc_france_2033_cy1989_1900-01-01.png) for France.
 
