@@ -191,7 +191,7 @@
     },
     "nuclear": {
       "carrier": "uranium",
-      "p_min_pu": 0.25,
+      "p_min_pu": 0,
       "p_max_pu": 1,
       "efficiency": 0.38,
       "marginal_cost": 9,
