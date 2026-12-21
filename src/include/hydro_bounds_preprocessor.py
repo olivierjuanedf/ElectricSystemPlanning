@@ -88,8 +88,13 @@ def build_preprocessed_hydro_bounds_df(network,
         for t_idx in target_indices:
             if t_idx >= len(snapshots):
                 continue
-            week_offset = int(t_idx // 168)
-            week_idx = ((base_week - 1 + week_offset) % 52) + 1
+            try:
+                snap = pd.Timestamp(snapshots[t_idx])
+                snap_1900 = datetime(1900, snap.month, snap.day)
+                week_idx = int(snap_1900.isocalendar().week)
+            except Exception:
+                week_offset = int(t_idx // 168)
+                week_idx = ((base_week - 1 + week_offset) % 52) + 1
             min_val = round(float(min_arr[t_idx]), decimal_digits)
             max_val = round(float(max_arr[t_idx]), decimal_digits)
             rows.append({
@@ -181,8 +186,13 @@ def relax_single_hydro_reservoir_bounds_lp(unit_name: str,
         scale_factor = 5.0 if max_bound_val <= 5.5 else float(np.ceil(max_bound_val))
         logging.info(f"[Hydro Preprocessor] Unit '{unit_name}': detected out-of-scale bounds "
                      f"(max={max_bound_val:.3f} > 1.0). Normalizing by scale factor {scale_factor:.1f}.")
-        soc_min_clean /= scale_factor
-        soc_max_clean /= scale_factor
+        # Only scale active target bounds; non-target snapshots have default fillna values (0.0 and 1.0)
+        # which must remain unconstraining (0.0 and 1.0)
+        raw_target_mask = (soc_min_clean > 1e-4) | (soc_max_clean > 1.0 + 1e-4) | (soc_max_clean < 1.0 - 1e-4)
+        soc_min_clean[raw_target_mask] /= scale_factor
+        soc_max_clean[raw_target_mask] /= scale_factor
+        soc_min_clean[~raw_target_mask] = 0.0
+        soc_max_clean[~raw_target_mask] = 1.0
 
     # 2. Project bounds to [0, energy_capa] in MWh
     v_min_mwh = np.clip(soc_min_clean * energy_capa, 0.0, energy_capa)

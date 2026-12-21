@@ -86,6 +86,53 @@ def test_hydro_bounds_slack_out_of_scale_scandinavia():
     # Bounds must be within [0, 1]
     assert np.all(relaxed_min >= 0.0)
     assert np.all(relaxed_max <= 1.0)
+    # Intermediate unconstrained hours must remain 1.0 (not scaled down to 0.2)
+    assert relaxed_max[1] == pytest.approx(1.0, abs=1e-5)
+    assert relaxed_max[24] == pytest.approx(1.0, abs=1e-5)
+
+
+def test_hydro_bounds_slack_early_summer_scandinavia():
+    """
+    Test early summer scenario for Scandinavia (weeks 24-25, e.g. June):
+    Out-of-scale bounds (min ~ 1.78, max ~ 4.10) must be scaled to ~ [0.36, 0.82]
+    on weekly target snapshots while intermediate hours remain unconstrained [0, 1].
+    """
+    n_ts = 336  # 2 weeks
+    energy_capa = 109136356.65
+    p_nom = 44482.06
+    soc_init = 0.80 * energy_capa
+    inflow = np.full(n_ts, 18000.0)
+
+    # Week 24 (t=0) and Week 25 (t=168)
+    soc_min_pu = np.zeros(n_ts)
+    soc_max_pu = np.ones(n_ts)
+    soc_min_pu[0] = 1.779
+    soc_max_pu[0] = 4.096
+    soc_min_pu[168] = 1.993
+    soc_max_pu[168] = 4.236
+
+    relaxed_min, relaxed_max = relax_single_hydro_reservoir_bounds_lp(
+        unit_name="sca_hydro_reservoir",
+        soc_min_pu=soc_min_pu,
+        soc_max_pu=soc_max_pu,
+        energy_capa=energy_capa,
+        p_nom=p_nom,
+        soc_init=soc_init,
+        inflow=inflow,
+        min_bandwidth_pu=0.05
+    )
+
+    # Weekly targets must be properly scaled (~ 0.36 and ~ 0.82)
+    assert relaxed_min[0] == pytest.approx(1.779 / 5.0, abs=1e-4)
+    assert relaxed_max[0] == pytest.approx(4.096 / 5.0, abs=1e-4)
+    assert relaxed_min[168] == pytest.approx(1.993 / 5.0, abs=1e-4)
+    assert relaxed_max[168] == pytest.approx(4.236 / 5.0, abs=1e-4)
+
+    # All intermediate hours must remain unconstrained [0, 1]
+    assert relaxed_min[1] == pytest.approx(0.0, abs=1e-5)
+    assert relaxed_max[1] == pytest.approx(1.0, abs=1e-5)
+    assert relaxed_max[100] == pytest.approx(1.0, abs=1e-5)
+    assert relaxed_max[200] == pytest.approx(1.0, abs=1e-5)
 
 
 def test_hydro_bounds_slack_already_feasible_unchanged():

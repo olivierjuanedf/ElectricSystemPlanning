@@ -11,9 +11,12 @@ Dans le cadre des simulations de Unit Commitment (UC) européen long terme (`my_
    - Or, en semaine 1, les données cibles imposent une borne supérieure plus basse : $V_{\max} = 79.0\%$ pour la France et $V_{\max} = 72.5\%$ pour la péninsule Ibérique.
    - Comme la contrainte s'applique dès l'heure 0 ($t=0$), le réservoir ne peut physiquement pas évacuer $1\%$ à $7.5\%$ de sa capacité énergétique en une seule heure (la puissance maximale de turbinage horaire représente moins de $0.09\%$ de la capacité pour la France).
 
-2. **Anomalie d'échelle sur les données de Scandinavie :**
+2. **Anomalie d'échelle sur les données de Scandinavie et quinzaines en début d'été :**
    - Dans le fichier ERAA, les profils de Scandinavie oscillent entre $0.25$ et $4.79$ (échelle sur $\approx 5$ au lieu d'un per-unit $[0, 1]$ standard).
-   - Le clipping naïf précédent à $[0, 1]$ forçait $V_{\min} = V_{\max} = 100\%$ constant pour toutes les semaines, ce qui exigeait de maintenir le réservoir scandinave saturé en permanence depuis un niveau initial de $80\%$, en contradiction avec les apports naturels limités en hiver ($\sim 2.7\%$ par semaine).
+   - Lors de la normalisation par $5.0$, si l'ensemble du vecteur horaire était divisé, la valeur de repli non-contrainte par défaut ($V_{\max} = 1.0$ sur les 167 heures intermédiaires de chaque semaine) était ramenée à $0.20$ ($20\%$).
+   - Toutes les heures de la simulation devenaient alors des heures cibles imposant $SoC \le 20\%$. Comme le réservoir scandinave démarre à $80\%$ de sa capacité ($109\,136\text{ GWh}$), cela forçait le modèle à turbiner à puissance maximale ($44\,482\text{ MW}$) en continu pour tenter de descendre à $20\%$.
+   - En début d'été (faible demande, forte production solaire et apports hydrauliques importants), les capacités de consommation locale et d'exportation vers le reste de l'Europe étaient saturées, rendant le problème de flot de puissance européen strictement infaisable.
+   - **Correction :** La normalisation d'échelle ne s'applique désormais qu'aux instants cibles effectifs (où les données brutes s'écartent du couloir non contraint $[0, 1]$). Les heures intermédiaires restent libres à $[0.0, 1.0]$, garantissant la faisabilité du dispatch sur les quinzaines estivales.
 
 3. **Infaisabilité inter-périodes :**
    - La vitesse de variation du volume d'eau entre deux périodes est physiquement bornée par les apports naturels entrants $I_w$ (remplissage maximal sans production) et la capacité maximale de turbinage $P_{\text{nom}} \times 168\text{ h}$ (vidange maximale à pleine puissance).
@@ -100,13 +103,14 @@ ElectricSystemPlanning/
 ## 4. Résultats et Validation
 
 ### 1. Tests Unitaires (`make test-hydro`)
-Six scénarios de validation ont été testés et validés :
+Sept scénarios de validation ont été testés et validés :
 1. `test_hydro_bounds_slack_initial_soc_conflict` : Rehaussement exact de $V_{\max}$ à $t=0$ de $70\%$ à $\ge 79\%$ pour rendre réalisable un $SoC_{\text{init}} = 80\%$ avec une capacité de turbinage horaire de $1\%$.
-2. `test_hydro_bounds_slack_out_of_scale_scandinavia` : Normalisation automatique d'une série $[0.25, 4.79]$ ramenée dans $[0, 1]$ et vérification de la faisabilité.
-3. `test_hydro_bounds_slack_already_feasible_unchanged` : Conservation stricte des bornes déjà réalisables ($\delta = 0$).
-4. `test_hydro_bounds_slack_bandwidth_enforcement` : Élargissement symétrique pour garantir $\Delta_{\min} \ge 5\%$.
-5. `test_build_preprocessed_hydro_bounds_df` : Conformité des colonnes `zone;week;min_value;max_value`, correspondance avec les zones et semaines ISO.
-6. `test_export_preprocessed_hydro_bounds_to_csv` : Écriture et relecture du fichier CSV avec séparateur `;` et valeurs formatées.
+2. `test_hydro_bounds_slack_out_of_scale_scandinavia` : Normalisation automatique d'une série $[0.25, 4.79]$ ramenée dans $[0, 1]$, et vérification que les heures intermédiaires restent non contraintes à $1.0$.
+3. `test_hydro_bounds_slack_early_summer_scandinavia` : Normalisation et maintien de la faisabilité en début d'été (semaines 24-25) sans forçage parasite de décharge.
+4. `test_hydro_bounds_slack_already_feasible_unchanged` : Conservation stricte des bornes déjà réalisables ($\delta = 0$).
+5. `test_hydro_bounds_slack_bandwidth_enforcement` : Élargissement symétrique pour garantir $\Delta_{\min} \ge 5\%$.
+6. `test_build_preprocessed_hydro_bounds_df` : Conformité des colonnes `zone;week;min_value;max_value`, correspondance avec les zones et semaines ISO.
+7. `test_export_preprocessed_hydro_bounds_to_csv` : Écriture et relecture du fichier CSV avec séparateur `;` et valeurs formatées.
 
 ### 2. Validation sur la Simulation Européenne Complète (`make run-europe`)
 Lors de l'exécution de `my_little_europe_lt_uc.py` :
@@ -121,5 +125,5 @@ Lors de l'exécution de `my_little_europe_lt_uc.py` :
   - Génération complète des résultats dans `output/long_term_uc/data_preliminar_9/` (décisions de dispatch, flux d'interconnexion, métriques UC `uc-summary_europe_*.json`).
 
 ### 3. Suite Globale de Tests (`make test`)
-- `tests/long_term_uc/test_hydro_bounds_slack.py` : **6 passed**
+- `tests/long_term_uc/test_hydro_bounds_slack.py` : **7 passed**
 - `tests/long_term_uc/test_europe_lt_uc.py` : **1 passed**
