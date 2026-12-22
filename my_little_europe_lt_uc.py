@@ -56,7 +56,7 @@ import time
 from datetime import datetime
 
 from src.common.constants.datadims import DataDimensions
-from src.common.constants.extract_eraa_data import ERAADatasetDescr
+from src.common.constants.extract_eraa_data import ERAADatasetDescr, UsageParameters
 from src.common.constants.optimisation import OPTIM_RESOL_STATUS, DEFAULT_OPTIM_SOLVER_PARAMS, SolverParams, \
     CustomConstraintNames
 from src.common.constants.plots import PlotNames, PER_COUNTRY_PLOT

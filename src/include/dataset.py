@@ -400,15 +400,14 @@ def separate_hydro_extr_levels_data(hydro_extr_levels_data: Dict[str, pd.DataFra
 def overwrite_gen_capas_data(df_gen_capa: pd.DataFrame, new_power_capas: Dict[str, Dict[str, float]],
                              country: str) -> pd.DataFrame:
     if df_gen_capa is not None and country in new_power_capas:
-        current_new_power_capas = deepcopy(new_power_capas[country])
-        if GW_IN_LOG:
-            current_new_power_capas = {prod_type: capa / 1e3
-                                       for prod_type, capa in current_new_power_capas.items()}
-        logging.info(f'OVERWRITTEN ERAA prod. capacity values, in {POWER_UNIT_IN_LOG}: '
-                     f'{dict_to_str(d=current_new_power_capas, nbers_with_spaces=True, key_val_sep="=", decimals=2)}')
-        for agg_prod_type, new_capa_val in new_power_capas[country].items():
-            df_gen_capa.loc[
-                df_gen_capa[PROD_TYPE_AGG_COL] == agg_prod_type, 'power_capacity'] = new_capa_val
+        user_overwrites = new_power_capas[country] or {}
+        for agg_prod_type, new_capa_val in user_overwrites.items():
+            mask = df_gen_capa[PROD_TYPE_AGG_COL] == agg_prod_type
+            if mask.any():
+                df_gen_capa.loc[mask, ERAAParamNames.power_capacity] = new_capa_val
+                # If it's a storage or hydro asset, also update turbine/injection column
+                df_gen_capa.loc[mask, ERAAParamNames.power_capacity_turbine] = new_capa_val
+                df_gen_capa.loc[mask, ERAAParamNames.power_capacity_injection] = new_capa_val
     return df_gen_capa
 
 
@@ -426,27 +425,48 @@ def add_failure_asset_to_capas_data(df_gen_capa: pd.DataFrame, failure_power_cap
 
 
 def capa_info_log(df_gen_capa: pd.DataFrame, overwritten_pts: Optional[Dict[str, float]] = None):
-    # get dict. with only power capacity values to get less verbose logs
-    power_capa_dict = create_dict_from_cols_in_df(df=df_gen_capa, key_col=PROD_TYPE_AGG_COL, val_col='power_capacity')
+    """
+    Log installed power capacities distinguishing student inputs vs ERAA defaults.
+    For storage assets, specifically displays turbine power (p_turbine) rather than 0 or p_nom.
+    """
     scale = 1e3 if GW_IN_LOG else 1.0
 
-    overwritten_dict = {}
-    default_dict = {}
+    yours_dict: Dict[str, float] = {}
+    eraa_dict: Dict[str, float] = {}
+    # Only treat as overwritten those explicitly present in the input JSON overwritten_pts
     overwritten_keys = set(overwritten_pts.keys()) if overwritten_pts else set()
 
-    for prod_type, capa in sorted(power_capa_dict.items()):
-        val = capa / scale
-        if prod_type in overwritten_keys:
-            overwritten_dict[prod_type] = val
-        else:
-            default_dict[prod_type] = val
+    for _, row in df_gen_capa.iterrows():
+        prod_type = row[PROD_TYPE_AGG_COL]
+        is_overwritten = prod_type in overwritten_keys
 
-    if overwritten_dict:
-        logging.info(f'-> [OVERWRITTEN] capacities, in {POWER_UNIT_IN_LOG}: '
-                     f'{dict_to_str(d=overwritten_dict, nbers_with_spaces=True, key_val_sep="=", decimals=2)}')
-    if default_dict:
-        logging.info(f'-> [ERAA DEFAULT] capacities, in {POWER_UNIT_IN_LOG}: '
-                     f'{dict_to_str(d=default_dict, nbers_with_spaces=True, key_val_sep="=", decimals=2)}')
+        # Determine effective turbine / generation power capacity
+        p_capa = float(row.get(ERAAParamNames.power_capacity, 0.0) or 0.0)
+        p_turb = float(row.get(ERAAParamNames.power_capacity_turbine, 0.0) or 0.0)
+        p_inj = float(row.get(ERAAParamNames.power_capacity_injection, 0.0) or 0.0)
+
+        if is_overwritten:
+            capa = p_capa
+            yours_dict[prod_type] = capa / scale
+        else:
+            # For ERAA defaults, hydro assets store power in turbine column, batteries in injection column
+            if p_turb > 0:
+                capa = p_turb
+            elif p_inj > 0:
+                capa = p_inj
+            else:
+                capa = p_capa
+            eraa_dict[prod_type] = capa / scale
+
+    logging.info(f'-> Power capacities in {POWER_UNIT_IN_LOG} - yours (vs. ERAA ones) [p_turbine for storage]:')
+    if yours_dict:
+        logging.info(f'   * Yours (overwritten in JSON): '
+                     f'{dict_to_str(d=dict(sorted(yours_dict.items())), nbers_with_spaces=True, key_val_sep="=", decimals=2)}')
+    else:
+        logging.info('   * Yours (overwritten in JSON): None (100% ERAA default)')
+    if eraa_dict:
+        logging.info(f'   * ERAA ones (default): '
+                     f'{dict_to_str(d=dict(sorted(eraa_dict.items())), nbers_with_spaces=True, key_val_sep="=", decimals=2)}')
 
 
 def calc_cf_capa_prod(df_gen_capa: pd.DataFrame, df_agg_cf: pd.DataFrame, cf_agg_prod_types_tb_read: List[str],

@@ -253,26 +253,36 @@ def test_runner_infeasible_no_fictitious_costs():
 def test_capa_info_log_sorting_and_distinction(caplog):
     """
     Test that capa_info_log sorts assets alphabetically and distinguishes
-    overwritten capacities from ERAA default capacities.
+    overwritten capacities (Yours) from ERAA default capacities,
+    using turbine power (p_turbine) for storage assets rather than 0 or p_nom.
     """
     import logging
     caplog.set_level(logging.INFO)
 
     df_capa = pd.DataFrame({
-        PROD_TYPE_AGG_COL: ["solar_pv", "wind_onshore", "nuclear", "gas"],
-        "power_capacity": [10000.0, 15000.0, 60000.0, 5000.0]
+        PROD_TYPE_AGG_COL: ["solar_pv", "wind_onshore", "nuclear", "hydro_reservoir", "batteries"],
+        "power_capacity": [10000.0, 15000.0, 60000.0, 0.0, 0.0],
+        "power_capacity_turbine": [0.0, 0.0, 0.0, 9539.0, 0.0],
+        "power_capacity_injection": [0.0, 0.0, 0.0, 0.0, 470.0],
     })
 
     overwritten = {"solar_pv": 12000.0, "nuclear": 55000.0}
 
+    from src.include.dataset import overwrite_gen_capas_data
+    df_capa = overwrite_gen_capas_data(df_capa, {"france": overwritten}, country="france")
     capa_info_log(df_gen_capa=df_capa, overwritten_pts=overwritten)
 
     logs = caplog.text
-    assert "[OVERWRITTEN]" in logs
-    assert "[ERAA DEFAULT]" in logs
+    assert "yours (vs. ERAA ones)" in logs
+    assert "Yours (overwritten in JSON)" in logs
+    assert "ERAA ones (default)" in logs
+    # Verify turbine power is used for storage (9.54 GW for hydro_reservoir, 0.47 GW for batteries)
+    assert "hydro_reservoir=9.54" in logs
+    assert "batteries=0.47" in logs
     # Nuclear before solar_pv in overwritten (alphabetical)
-    nuc_idx = logs.find("nuclear")
-    sol_idx = logs.find("solar_pv")
+    nuc_idx = logs.find("nuclear=55.00")
+    sol_idx = logs.find("solar_pv=12.00")
+    assert nuc_idx != -1 and sol_idx != -1
     assert nuc_idx < sol_idx
 
 
