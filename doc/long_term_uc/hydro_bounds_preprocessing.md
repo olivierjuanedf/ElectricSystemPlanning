@@ -141,8 +141,8 @@ Lorsqu'un groupe d'étudiants attribue une capacité non nulle à l'hydro réser
 
 1. **Génération d'une durée de stockage (`max_hours`) par défaut :**
    Si `energy_capacity` n'est pas définie dans l'ERAA, une valeur par défaut de référence ($100\text{ h}$, standard européen pour les réservoirs saisonniers) est automatiquement affectée pour calculer $S^{\max} = P_{\text{nom}} \times \text{max\_hours}$ et éviter toute exception `NoneType`.
-2. **Neutralisation gracieuse des apports (`inflows`) :**
-   Les apports d'eau naturels ($I_t$) sont initialisés à $0\text{ MWh/h}$. Un avertissement pédagogique (`logging.warning`) est émis pour signaler que le réservoir fonctionne en cycle de stockage pur.
+2. **Initialisation des apports (`inflows`) :**
+   Les apports d'eau naturels ($I_t$) sont initialisés à $0\text{ MWh/h}$. Un avertissement (`logging.warning`) est émis pour signaler que le réservoir fonctionne en cycle de stockage pur.
 3. **Neutralisation des contraintes de bornes hebdomadaires ($V_{\min}, V_{\max}$) :**
    En l'absence de profil saisonnier imposé dans l'ERAA, aucune contrainte Linopy de couloir de stock artificiel n'est ajoutée. Le réservoir est encadré par ses seules limites physiques naturelles :
    $$0 \le S_t \le S^{\max} \quad \forall t$$

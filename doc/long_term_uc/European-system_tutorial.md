@@ -196,6 +196,11 @@ The ones in folder [input/long_term_uc](../../input/long_term_uc/); **file by fi
       ```
 
       will set interconnection capacity from France to Poland to 10GW (very fictive!) and from France to both Scandinavia et Iberian-Peninsula to 0GW. Note that regarding the France to Scandinavia link this value will be useless as there is no ERAA data associated to this link; in turn our code already used 0GW as the value.
+    - (optional) <span style="color:#32B032; font-weight:bold">compute_fixed_costs</span>: to **activate calculation of fixed investment costs (annualized CAPEX and Fixed O&M)** (<span style="color:#257cbd; font-weight:bold">boolean</span>, `true` or `false`).
+      
+      Default: `false`.
+      
+      When set to `true`, the simulator calculates the annualized CAPEX and Fixed O&M for each country and for Europe based on techno-economic reference values (from `EEELISA_Fixed_Costs.csv` and `data/fuel_sources/technology_datacrunch.json`), includes them in `uc-summary_*.json` (`total_overnight_capex`, `total_annualized_capex`, `total_fixed_cost`, `total_system_cost`), and prints the total system cost (OPEX + Fixed costs) in the final console summary.
     - (optional) <span style="color:#32B032; font-weight:bold">output_tag</span>: to **add a tag to the obtained data/figure** output folders (<span style="color:#257cbd; font-weight:bold">string</span>, MW). 
       
       Default: no tag, in this case a previous run results may be overwritten.
