@@ -425,13 +425,28 @@ def add_failure_asset_to_capas_data(df_gen_capa: pd.DataFrame, failure_power_cap
     return pd.concat([df_gen_capa, failure_df], ignore_index=True)
 
 
-def capa_info_log(df_gen_capa: pd.DataFrame):
+def capa_info_log(df_gen_capa: pd.DataFrame, overwritten_pts: Optional[Dict[str, float]] = None):
     # get dict. with only power capacity values to get less verbose logs
     power_capa_dict = create_dict_from_cols_in_df(df=df_gen_capa, key_col=PROD_TYPE_AGG_COL, val_col='power_capacity')
-    if GW_IN_LOG:
-        power_capa_dict = {prod_type: capa / 1e3 for prod_type, capa in power_capa_dict.items()}
-    logging.info(f'-> power capacity values, in {POWER_UNIT_IN_LOG}: '
-                 f'{dict_to_str(d=power_capa_dict, nbers_with_spaces=True, key_val_sep="=", decimals=2)}')
+    scale = 1e3 if GW_IN_LOG else 1.0
+
+    overwritten_dict = {}
+    default_dict = {}
+    overwritten_keys = set(overwritten_pts.keys()) if overwritten_pts else set()
+
+    for prod_type, capa in sorted(power_capa_dict.items()):
+        val = capa / scale
+        if prod_type in overwritten_keys:
+            overwritten_dict[prod_type] = val
+        else:
+            default_dict[prod_type] = val
+
+    if overwritten_dict:
+        logging.info(f'-> [OVERWRITTEN] capacities, in {POWER_UNIT_IN_LOG}: '
+                     f'{dict_to_str(d=overwritten_dict, nbers_with_spaces=True, key_val_sep="=", decimals=2)}')
+    if default_dict:
+        logging.info(f'-> [ERAA DEFAULT] capacities, in {POWER_UNIT_IN_LOG}: '
+                     f'{dict_to_str(d=default_dict, nbers_with_spaces=True, key_val_sep="=", decimals=2)}')
 
 
 def calc_cf_capa_prod(df_gen_capa: pd.DataFrame, df_agg_cf: pd.DataFrame, cf_agg_prod_types_tb_read: List[str],
@@ -531,31 +546,31 @@ def get_data_for_gen_unit_with_e_capa(capa_data_dict: Dict[str, float]) -> Dict[
     :returns {capa. attr. name IN PyPSA framework: value}
     """
     current_asset_data = {}
-    energy_capacity = capa_data_dict[ERAAParamNames.energy_capacity]
+    energy_capacity = capa_data_dict.get(ERAAParamNames.energy_capacity, 0.0) or 0.0
     # first check if hydro-like asset, with power capa turbine/pumping attributes
-    power_capacity_turbine = capa_data_dict[ERAAParamNames.power_capacity_turbine]
-    power_capacity_pumping = capa_data_dict[ERAAParamNames.power_capacity_pumping]
-    if power_capacity_turbine > 0:
+    power_capacity_turbine = capa_data_dict.get(ERAAParamNames.power_capacity_turbine, 0.0) or 0.0
+    power_capacity_pumping = capa_data_dict.get(ERAAParamNames.power_capacity_pumping, 0.0) or 0.0
+    if abs(power_capacity_turbine) > 0 or abs(power_capacity_pumping) > 0:
         p_nom = max(abs(power_capacity_turbine), abs(power_capacity_pumping))
-        p_min_pu = power_capacity_pumping / p_nom
-        p_max_pu = power_capacity_turbine / p_nom
+        p_min_pu = -abs(power_capacity_pumping) / p_nom
+        p_max_pu = abs(power_capacity_turbine) / p_nom
         current_asset_data[GEN_UNITS_PYPSA_PARAMS.power_capa] = p_nom
         current_asset_data[GEN_UNITS_PYPSA_PARAMS.min_power_pu] = p_min_pu
         current_asset_data[GEN_UNITS_PYPSA_PARAMS.capa_factors] = p_max_pu
         # max hours for storage-like assets (energy capa/power capa)
-        max_hours = energy_capacity / p_nom
+        max_hours = energy_capacity / p_nom if p_nom > 0 else 0.0
         current_asset_data[GEN_UNITS_PYPSA_PARAMS.max_hours] = max_hours
     # then if stock-like asset, with power capa injection/offtake attributes
-    power_capacity_injection = capa_data_dict[ERAAParamNames.power_capacity_injection]
-    power_capacity_offtake = capa_data_dict[ERAAParamNames.power_capacity_offtake]
-    if power_capacity_injection > 0:
+    power_capacity_injection = capa_data_dict.get(ERAAParamNames.power_capacity_injection, 0.0) or 0.0
+    power_capacity_offtake = capa_data_dict.get(ERAAParamNames.power_capacity_offtake, 0.0) or 0.0
+    if abs(power_capacity_injection) > 0 or abs(power_capacity_offtake) > 0:
         p_nom = max(abs(power_capacity_injection), abs(power_capacity_offtake))
-        p_min_pu = -power_capacity_offtake / p_nom
-        p_max_pu = power_capacity_injection / p_nom
+        p_min_pu = -abs(power_capacity_offtake) / p_nom
+        p_max_pu = abs(power_capacity_injection) / p_nom
         current_asset_data[GEN_UNITS_PYPSA_PARAMS.power_capa] = p_nom
         current_asset_data[GEN_UNITS_PYPSA_PARAMS.min_power_pu] = p_min_pu
         current_asset_data[GEN_UNITS_PYPSA_PARAMS.capa_factors] = p_max_pu
-        max_hours = energy_capacity / p_nom
+        max_hours = energy_capacity / p_nom if p_nom > 0 else 0.0
         current_asset_data[GEN_UNITS_PYPSA_PARAMS.max_hours] = max_hours
     return current_asset_data
 
@@ -706,9 +721,12 @@ class Dataset:
         gen_capas_folder = os.path.join(INPUT_ERAA_FOLDER, DT_SUBFOLDERS.generation_capas)
         interco_capas_folder = os.path.join(INPUT_ERAA_FOLDER, DT_SUBFOLDERS.interco_capas)
         # set per hydro. datatype folder path to be used to get data (may be in data/input depending on the cases)
+        get_hydro_opt_from_data = (
+            self.get_optional_const_from_data_folder.get(CustomConstraintNames.hydro, False)
+            if self.get_optional_const_from_data_folder else False
+        )
         per_hydro_dt_folder = (
-            set_per_dt_hydro_folders(get_hydro_reservoir_opt_const_from_data_folder=
-                                     self.get_optional_const_from_data_folder[CustomConstraintNames.hydro])
+            set_per_dt_hydro_folders(get_hydro_reservoir_opt_const_from_data_folder=get_hydro_opt_from_data)
         )
 
         self.demand = {}
@@ -828,9 +846,9 @@ class Dataset:
             print_out_agg_warning_hydro_data(aggreg_warning=aggreg_warning)
 
         # loop over countries for per country data files
-        for country in uc_run_params.selected_countries:
+        for country in sorted(uc_run_params.selected_countries):
             logging.info(3 * '#' + f' For country: {country}')
-            logging.info(f'With selected aggreg. prod. types: {uc_run_params.selected_prod_types[country]}')
+            logging.info(f'With selected aggreg. prod. types: {sorted(uc_run_params.selected_prod_types[country])}')
             # read csv files for different types of data
             current_suffix = f'{uc_run_params.selected_target_year}_{country}'  # common suffix to all ERAA data files
             if DATATYPE_NAMES.demand in dts_tb_read:
@@ -904,7 +922,8 @@ class Dataset:
                 )
                 if DATATYPE_NAMES.installed_capa in datatypes_selec:
                     self.agg_gen_capa_data[country] = current_df_gen_capa
-                capa_info_log(df_gen_capa=current_df_gen_capa)
+                capa_info_log(df_gen_capa=current_df_gen_capa,
+                              overwritten_pts=uc_run_params.capacities_tb_overwritten.get(country))
 
             if DATATYPE_NAMES.fatal_production in datatypes_selec:
                 # TODO: include hydro ror here ?
@@ -1116,6 +1135,8 @@ class Dataset:
                                                     agg_prod_type=agg_pt, default_value=default_value)
                             # Q: ok to set constant float and not vector for this PyPSA attr.?
                             current_inflows_data = default_value
+                        if isinstance(current_inflows_data, np.ndarray) and len(current_inflows_data) == 0:
+                            current_inflows_data = 0.0
                         current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.inflow] = current_inflows_data
                     # add soc extreme levels when it applies
                     if check_if_from_eraa_data(param_key=soc_level_extr_key,
@@ -1136,6 +1157,8 @@ class Dataset:
                                                     agg_prod_type=agg_pt, default_value=default_value)
                             # Q: ok to set constant float and not vector for this PyPSA attr.?
                             current_soc_level_min_data = default_value
+                        if isinstance(current_soc_level_min_data, np.ndarray) and len(current_soc_level_min_data) == 0:
+                            current_soc_level_min_data = 0.0
                         try:
                             current_pt_soc_level_max_data = self.hydro_reservoir_levels_max_data[country]
                             current_soc_level_max_data = np.array(current_pt_soc_level_max_data[COLUMN_NAMES.value])
@@ -1152,6 +1175,8 @@ class Dataset:
                                                     agg_prod_type=agg_pt, default_value=default_value)
                             # Q: ok to set constant float and not a vector for this PyPSA attr.?
                             current_soc_level_max_data = default_value
+                        if isinstance(current_soc_level_max_data, np.ndarray) and len(current_soc_level_max_data) == 0:
+                            current_soc_level_max_data = 1.0
                         current_assets_data[agg_pt][GenUnitsCustomParams.soc_min] = current_soc_level_min_data
                         current_assets_data[agg_pt][GenUnitsCustomParams.soc_max] = current_soc_level_max_data
                     # add GENERATION extreme levels when it applies
@@ -1173,6 +1198,8 @@ class Dataset:
                                                     agg_prod_type=agg_pt, default_value=default_value)
                             # Q: ok to set constant float and not vector for this PyPSA attr.?
                             current_gen_level_min_data = default_value
+                        if isinstance(current_gen_level_min_data, np.ndarray) and len(current_gen_level_min_data) == 0:
+                            current_gen_level_min_data = 0.0
                         try:
                             current_pt_gen_level_max_data = self.hydro_reservoir_gen_max_data[country]
                             current_gen_level_max_data = np.array(current_pt_gen_level_max_data[COLUMN_NAMES.value])
@@ -1188,6 +1215,8 @@ class Dataset:
                                                     agg_prod_type=agg_pt, default_value=default_value)
                             # Q: ok to set constant float and not a vector for this PyPSA attr.?
                             current_gen_level_max_data = default_value
+                        if isinstance(current_gen_level_max_data, np.ndarray) and len(current_gen_level_max_data) == 0:
+                            current_gen_level_max_data = 1e12
                         current_assets_data[agg_pt][GenUnitsCustomParams.gen_min] = current_gen_level_min_data
                         current_assets_data[agg_pt][GenUnitsCustomParams.gen_max] = current_gen_level_max_data
 
@@ -1203,6 +1232,27 @@ class Dataset:
                     # overwrite specific turbine/pumping (injection/offtake) max values by power capa. if provided
                     if power_capacity > 0:
                         current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.power_capa] = power_capacity
+                        # If max_hours is not set or zero (e.g. ERAA capacity was 0 for this country like benelux hydro_reservoir)
+                        if not current_assets_data[agg_pt].get(GEN_UNITS_PYPSA_PARAMS.max_hours):
+                            if agg_pt == ProdTypeNames.hydro_reservoir:
+                                default_max_hours = 100.0  # standard seasonal hydro reservoir duration
+                                current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.min_power_pu] = 0.0
+                                current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.capa_factors] = 1.0
+                            elif agg_pt in (ProdTypeNames.hydro_pump_storage_closed, ProdTypeNames.hydro_pump_storage_open):
+                                default_max_hours = 8.0
+                                current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.min_power_pu] = -1.0
+                                current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.capa_factors] = 1.0
+                            elif agg_pt == ProdTypeNames.batteries:
+                                default_max_hours = 4.0
+                                current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.min_power_pu] = -1.0
+                                current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.capa_factors] = 1.0
+                            else:
+                                default_max_hours = 10.0
+                                current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.min_power_pu] = 0.0
+                                current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.capa_factors] = 1.0
+                            current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.max_hours] = default_max_hours
+                            logging.warning(f"No storage duration (max_hours) in ERAA for {agg_pt} in {country}. "
+                                            f"Defaulting max_hours to {default_max_hours} h (energy capa = {power_capacity * default_max_hours:.1f} MWh).")
                     # no committable attribute for these assets (cast as storage_units in PyPSA)
                     current_assets_data[agg_pt][GEN_UNITS_PYPSA_PARAMS.committable] = None
                 # TODO: make cleaner fix (cleaner treatment of DSR units in this env.)
@@ -1385,7 +1435,7 @@ class Dataset:
         hydro_soc_max_pu = {elt.name: elt.soc_max
                             for c, reservoirs_data in hydro_reservoirs_data.items() for elt in reservoirs_data}
         # energy capacity, obtained as power capacity * max_hours duration
-        hydro_e_capa = {elt.name: float(elt.max_hours * elt.p_nom)
+        hydro_e_capa = {elt.name: float((elt.max_hours or 0.0) * (elt.p_nom or 0.0))
                         for c, reservoirs_data in hydro_reservoirs_data.items() for elt in reservoirs_data}
         return hydro_soc_min_pu, hydro_soc_max_pu, hydro_e_capa
 
@@ -1400,6 +1450,6 @@ class Dataset:
         hydro_gen_max = {elt.name: elt.gen_max
                          for c, reservoirs_data in hydro_reservoirs_data.items() for elt in reservoirs_data}
         # power capacity
-        hydro_p_capa = {elt.name: elt.p_nom
+        hydro_p_capa = {elt.name: float(elt.p_nom or 0.0)
                         for c, reservoirs_data in hydro_reservoirs_data.items() for elt in reservoirs_data}
         return hydro_gen_min, hydro_gen_max, hydro_p_capa

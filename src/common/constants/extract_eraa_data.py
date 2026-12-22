@@ -67,6 +67,7 @@ class UsageParameters:
     res_cf_stress_test_cy: int = None
     # for optional constraint parameters
     get_optional_const_from_data_folder: Union[bool, Dict[str, bool]] = None
+    export_preprocessed_hydro_bounds: bool = True
 
     def check(self):
         # that optional constraint names are known

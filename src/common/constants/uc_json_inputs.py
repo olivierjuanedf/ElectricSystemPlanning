@@ -13,6 +13,8 @@ class CountryJsonParamNames:
 @dataclass
 class EuropeJsonParamNames:
     add_date_tag_to_output: str = 'add_date_tag_to_output'
+    add_failure_asset_if_missing: str = 'add_failure_asset_if_missing'
+    add_failure_asset_is_missing: str = 'add_failure_asset_is_missing'
     add_run_idx_tag_to_output: str = 'add_run_idx_tag_to_output'
     compute_fixed_costs: str = 'compute_fixed_costs'
     extra_params: str = 'extra_params'
@@ -45,7 +47,9 @@ class EuropeJsonExtraParamNames:
 
 ALL_KEYWORD = 'all'
 OPTIONAL_EUR_JSON_PARAMS = [EuropeJsonParamNames.extra_params]
-EUR_JSON_PARAM_TYPES_FOR_CHECK = {EuropeJsonParamNames.compute_fixed_costs: CheckerNames.is_bool,
+EUR_JSON_PARAM_TYPES_FOR_CHECK = {EuropeJsonParamNames.add_failure_asset_if_missing: CheckerNames.is_bool,
+                                  EuropeJsonParamNames.add_failure_asset_is_missing: CheckerNames.is_bool,
+                                  EuropeJsonParamNames.compute_fixed_costs: CheckerNames.is_bool,
                                   EuropeJsonParamNames.extra_params: CheckerNames.is_dict,
                                   EuropeJsonParamNames.failure_penalty: CheckerNames.is_float,
                                   EuropeJsonParamNames.failure_power_capa: CheckerNames.is_float,

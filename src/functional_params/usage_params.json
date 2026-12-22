@@ -14,6 +14,7 @@
   "get_optional_const_from_data_folder": {
     "hydro": true
   },
+  "export_preprocessed_hydro_bounds": true,
   "res_cf_stress_test_folder": null,
   "res_cf_stress_test_cy": null,
   "use_first_year_capas_as_default": true,

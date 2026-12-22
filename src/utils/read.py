@@ -41,23 +41,36 @@ def apply_per_country_json_file_params(countries_data: dict, available_countries
     if solo_mode_msg_suffix is None:
         solo_mode_msg_suffix = SOLO_MODE_MSG_SUFFIX
 
+    is_collective_team = (team_name is not None and str(team_name).lower() in ('europe', 'europe1', 'europe2', 'all', 'collective'))
+
     data_overwr_from_other_count = {}
     for file in get_json_params_modif_country_files():
         json_country = check_and_load_json_file(
             json_file=file,
             file_descr='JSON country capacities'
         )
-        country = json_country[CountryJsonParamNames.team]
-        # TODO[CR]: solo check from global constant/Mode defined in extract_eraa_data.py
-        if mode_name == 'solo' and team_name != country:
-            continue
+        country = json_country.get(CountryJsonParamNames.team)
         if country not in available_countries:
-            logging.error(f'Incorrect country found in file {file}: {country} is not available in dataset')
-            exit(1)
+            file_country = get_country_name_from_json(file)
+            if file_country in available_countries:
+                logging.info(f"In file {file}: team '{country}' matched to country '{file_country}' from filename.")
+                country = file_country
+            else:
+                logging.error(f'Incorrect country found in file {file}: {country} is not available in dataset')
+                exit(1)
+        # TODO[CR]: solo check from global constant/Mode defined in extract_eraa_data.py
+        if mode_name == 'solo' and not is_collective_team and team_name != country:
+            continue
         for k, _ in countries_data.items():
+            raw_val = json_country.get(k)
+            if not isinstance(raw_val, dict):
+                if raw_val is not None:
+                    raw_val = {country: raw_val}
+                else:
+                    raw_val = {}
             # TODO[CR]: solo check from global constant/Mode defined in extract_eraa_data.py
             if mode_name == 'solo':
-                for c, _ in json_country[k].items():
+                for c, _ in raw_val.items():
                     file_country = get_country_name_from_json(file)
                     if not c == file_country:
                         suffix = solo_mode_msg_suffix
@@ -67,11 +80,12 @@ def apply_per_country_json_file_params(countries_data: dict, available_countries
                     else:
                         suffix = ""
                     logging.info(f'Updating {k} for {c} from file {format_relative_path_for_log(path=file)}{suffix}')
-                    countries_data[k][c] = json_country[k][c]
+                    countries_data[k][c] = raw_val[c]
             else:
                 logging.info(f'Updating {k} for {country} from file {format_relative_path_for_log(path=file)}')
-                countries_data[k][country] = json_country[k][country]
-                for c, _ in json_country[k].items():
+                if country in raw_val:
+                    countries_data[k][country] = raw_val[country]
+                for c, _ in raw_val.items():
                     if c != country:
                         logging.warning(f'Ignoring {k} for {c} from '
                                         f'file {format_relative_path_for_log(path=file)}')
@@ -99,6 +113,8 @@ def update_country_json_params(countries_data: dict, json_params_tb_modif: dict,
             suffix = solo_mode_msg_suffix if not file_country == elt_country else ""
             logging.info(f'Selected production type(s) selected for {elt_country} - based on countries'
                          f'\\{file_country}.json{suffix}: {new_prod_types} (instead of all the ones from ERAA)')
+            if isinstance(new_prod_types, str):
+                new_prod_types = [new_prod_types]
             json_params_tb_modif[selected_pt_param_name][elt_country] = new_prod_types
     # suppress pt selection key in countries data dict, not to have multiple values for same attr.
     # when creating UCRunParams object hereafter
@@ -236,6 +252,9 @@ def check_and_process_eur_json_tb_modified(json_data: dict, json_file: str = Non
 
     apply_params_type_check(json_data, types_for_check=EUR_JSON_PARAM_TYPES_FOR_CHECK,
                             param_name=f'European params to be modif. (from JSON file {json_file})')
+    # alias normalization
+    if 'add_failure_asset_is_missing' in json_data:
+        json_data[EuropeJsonParamNames.add_failure_asset_if_missing] = json_data.pop('add_failure_asset_is_missing')
     # suppress first-level extra-params key in json params tb modif dict (if present)
     if extra_params_key in json_data:
         json_data |= json_data[extra_params_key]

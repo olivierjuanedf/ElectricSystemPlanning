@@ -264,11 +264,16 @@ def solve_pypsa_network_model(pypsa_model: PypsaModel, year: int, n_countries: i
 
 
 def save_data_and_fig_results(pypsa_model: PypsaModel, uc_run_params: UCRunParams,
-                              result_optim_status: str) -> Optional[UCSummaryMetrics]:
+                              result_optim_status: str,
+                              usage_params: Optional[UsageParameters] = None) -> Optional[UCSummaryMetrics]:
     logging.info(f'{TITLE_LOG_SEP} V) Save data - at the optimum of UC problem - and plot graphs {TITLE_LOG_SEP}')
 
-    # Save preprocessed hydro bounds to CSV if present (available even in case of infeasibility for inspection)
-    if pypsa_model.preprocessed_hydro_soc_min_pu is not None:
+    # Save preprocessed hydro bounds to CSV if present and enabled in usage parameters
+    should_export_hydro = True
+    if usage_params is not None and hasattr(usage_params, "export_preprocessed_hydro_bounds"):
+        should_export_hydro = bool(usage_params.export_preprocessed_hydro_bounds)
+
+    if should_export_hydro and pypsa_model.preprocessed_hydro_soc_min_pu is not None:
         preprocessed_hydro_file = get_preprocessed_hydro_levels_file(
             year=uc_run_params.selected_target_year,
             climatic_year=uc_run_params.selected_climatic_year,
@@ -543,7 +548,8 @@ def run(network_name: str = 'my little europe', solver_params: SolverParams = No
                                        uc_run_params.save_explicit_corresp_for_lp_elts)
 
     uc_summary_metrics = save_data_and_fig_results(pypsa_model=pypsa_model, uc_run_params=uc_run_params,
-                                                   result_optim_status=result[1])
+                                                   result_optim_status=result[1],
+                                                   usage_params=usage_params)
 
     run_end = time.time()
 
@@ -555,4 +561,6 @@ def run(network_name: str = 'my little europe', solver_params: SolverParams = No
 
 
 if __name__ == '__main__':
-    run()
+    metrics = run()
+    if metrics is None:
+        sys.exit(2)

@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -199,6 +200,8 @@ def normalize_country_name(name: str) -> str:
     """Normalize and validate country name."""
     clean = name.strip().lower()
     clean = clean.replace(" ", "-").replace("_", "-")
+    if clean in ("europe", "europe1", "europe2", "europe-1", "europe-2", "all", "collective"):
+        return clean
     if clean in COUNTRY_ALIASES:
         return COUNTRY_ALIASES[clean]
     if clean in AVAILABLE_COUNTRIES:
@@ -274,8 +277,8 @@ def normalize_interco_key(key: str) -> str:
             f"Expected format '<origin>2<destination>' (e.g. 'france2germany' or 'france -> germany')."
         )
 
-    c1 = normalize_country_name(parts[0].strip())
-    c2 = normalize_country_name(parts[1].strip())
+    c1 = normalize_country_name(parts[0].strip().rstrip(":"))
+    c2 = normalize_country_name(parts[1].strip().rstrip(":"))
     if c1 == c2:
         raise ValueError(f"Origin and destination countries cannot be identical: '{key}'.")
     return f"{c1}2{c2}"
@@ -552,6 +555,8 @@ def parse_country_json_file(filepath: str, country: Optional[str] = None) -> Tup
             raise ValueError(f"Invalid JSON file '{filepath}': {exc}")
 
     file_country: Optional[str] = data.get("team")
+    if file_country and str(file_country).lower() in ("europe", "europe1", "europe2", "all", "collective"):
+        file_country = None
     if not file_country:
         basename = os.path.basename(filepath)
         stem = os.path.splitext(basename)[0].lower()
@@ -1052,14 +1057,33 @@ def find_latest_summary_file(output_base_dir: str = "output/long_term_uc") -> Op
     return files[0]
 
 
-def find_new_summary_file(before_files: set, output_base_dir: str = "output/long_term_uc") -> Optional[str]:
-    """Find the summary file created after before_files was captured."""
+def find_new_summary_file(
+    before_files: set,
+    output_base_dir: str = "output/long_term_uc",
+    start_time: Optional[float] = None,
+) -> Optional[str]:
+    """
+    Find the summary file created or updated during/after the run.
+    Checks:
+      1. New files whose paths were not in before_files.
+      2. If overwritten (same path), files whose modification time is >= start_time - 1.0s.
+    Returns None if no file was created or updated (infeasible / failed run).
+    """
     pattern = os.path.join(output_base_dir, "**", "uc-summary_*.json")
-    current_files = set(glob.glob(pattern, recursive=True))
-    new_files = current_files - before_files
+    all_files = glob.glob(pattern, recursive=True)
+    if not all_files:
+        return None
+
+    new_files = set(all_files) - before_files
     if new_files:
         return sorted(list(new_files), key=os.path.getmtime, reverse=True)[0]
-    return find_latest_summary_file(output_base_dir=output_base_dir)
+
+    if start_time is not None:
+        updated_files = [f for f in all_files if os.path.getmtime(f) >= start_time - 1.0]
+        if updated_files:
+            return sorted(updated_files, key=os.path.getmtime, reverse=True)[0]
+
+    return None
 
 
 # Mapping of model prod types to technology.json keys
@@ -2368,6 +2392,7 @@ def get_or_run_eraa_baseline(
 
     pattern = os.path.join(sim_output_base_dir, "**", "uc-summary_*.json")
     before_files = set(glob.glob(pattern, recursive=True))
+    sim_start_time = time.time()
 
     print(f"\n[RUN] Launching simulation for pure ERAA {eraa_year} baseline (my_little_europe_lt_uc.py)...")
     print("-" * 70)
@@ -2378,7 +2403,7 @@ def get_or_run_eraa_baseline(
         logging.error(f"ERAA {eraa_year} baseline simulation failed with return code {return_code}.")
         return None
 
-    summary_file = find_new_summary_file(before_files=before_files, output_base_dir=sim_output_base_dir)
+    summary_file = find_new_summary_file(before_files=before_files, output_base_dir=sim_output_base_dir, start_time=sim_start_time)
     if not summary_file or not os.path.isfile(summary_file):
         logging.warning(f"No summary file found for pure ERAA {eraa_year} baseline.")
         return None

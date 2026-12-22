@@ -96,7 +96,7 @@ ElectricSystemPlanning/
 - **`src/include/dataset_builder.py` :**
   - Dans `add_hydro_extreme_levels_constraint`, les bornes pré-traitées sont mémorisées sur `PypsaModel` et disponibles via `save_preprocessed_hydro_bounds_to_csv`.
 - **`my_little_europe_lt_uc.py` :**
-  - Dans `save_data_and_fig_results`, export automatique du fichier `PECD-hydro-weekly-reservoir-min-max-levels_preprocessed.csv` dans le dossier de résultats de la simulation (`output/long_term_uc/data_{tag}/`).
+  - Dans `save_data_and_fig_results`, export du fichier `PECD-hydro-weekly-reservoir-min-max-levels_preprocessed_<annee>_cy<annee>_<date>.csv` dans le dossier de résultats (`output/long_term_uc/data/`), conditionné par le paramètre d'usage `"export_preprocessed_hydro_bounds"` (`src/functional_params/usage_params.json`, activé à `true` par défaut).
 
 ---
 
@@ -127,3 +127,24 @@ Lors de l'exécution de `my_little_europe_lt_uc.py` :
 ### 3. Suite Globale de Tests (`make test`)
 - `tests/long_term_uc/test_hydro_bounds_slack.py` : **7 passed**
 - `tests/long_term_uc/test_europe_lt_uc.py` : **1 passed**
+
+---
+
+## 5. Gestion des Zones sans Données Historiques ERAA (Cas du Réservoir Benelux)
+
+Dans le jeu de données ERAA 2023, certaines zones (notamment le **Benelux**) ont une capacité nulle en réservoirs hydroélectriques (`power_capacity = 0`, `energy_capacity = 0`). En conséquence :
+- Le fichier d'apports naturels (`inflows`) ne contient aucun historique pour ces zones.
+- Le fichier de bornes saisonnières min/max (`PECD-hydro-weekly-reservoir-min-max-levels.csv`) ne définit aucun profil de niveau pour ces zones.
+
+### Comportement en cas de surcharge étudiante :
+Lorsqu'un groupe d'étudiants attribue une capacité non nulle à l'hydro réservoir dans son pays (ex. `capacities_tb_overwritten: {"benelux": {"hydro_reservoir": 500}}`) :
+
+1. **Génération d'une durée de stockage (`max_hours`) par défaut :**
+   Si `energy_capacity` n'est pas définie dans l'ERAA, une valeur par défaut de référence ($100\text{ h}$, standard européen pour les réservoirs saisonniers) est automatiquement affectée pour calculer $S^{\max} = P_{\text{nom}} \times \text{max\_hours}$ et éviter toute exception `NoneType`.
+2. **Neutralisation gracieuse des apports (`inflows`) :**
+   Les apports d'eau naturels ($I_t$) sont initialisés à $0\text{ MWh/h}$. Un avertissement pédagogique (`logging.warning`) est émis pour signaler que le réservoir fonctionne en cycle de stockage pur.
+3. **Neutralisation des contraintes de bornes hebdomadaires ($V_{\min}, V_{\max}$) :**
+   En l'absence de profil saisonnier imposé dans l'ERAA, aucune contrainte Linopy de couloir de stock artificiel n'est ajoutée. Le réservoir est encadré par ses seules limites physiques naturelles :
+   $$0 \le S_t \le S^{\max} \quad \forall t$$
+   Ce comportement élimine tout risque d'infaisabilité solveur ou de plantage Python et permet aux étudiants d'explorer l'ajout de flexibilité sans blocage technique.
+

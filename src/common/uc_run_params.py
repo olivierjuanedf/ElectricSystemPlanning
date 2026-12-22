@@ -90,6 +90,7 @@ class UCRunParams:
     plot_stock_soc_in_pu: bool = True
     plot_link_capa_saturation: bool = False
     compute_fixed_costs: bool = False
+    add_failure_asset_if_missing: bool = True
 
     def __repr__(self):
         repr_sep = '\n- '
@@ -240,7 +241,9 @@ class UCRunParams:
 
         return errors_list
 
-    def coherence_check(self, eraa_data_descr: ERAADatasetDescr, add_failure_asset_if_missing: bool = True):
+    def coherence_check(self, eraa_data_descr: ERAADatasetDescr, add_failure_asset_if_missing: Optional[bool] = None):
+        if add_failure_asset_if_missing is None:
+            add_failure_asset_if_missing = self.add_failure_asset_if_missing
         # start by checking Target Year (TY) and Climatic Year (CY)
         errors_list = self.coherence_check_ty_and_cy(eraa_data_descr=eraa_data_descr)
 
@@ -259,9 +262,22 @@ class UCRunParams:
         is_coherent_ty = coherent_target_year(errors_list=errors_list)
         if is_coherent_ty:
             for elt_country, current_agg_pt in self.selected_prod_types.items():
-                if current_agg_pt == [ALL_KEYWORD]:
-                    self.selected_prod_types[elt_country] = (
-                        eraa_data_descr.available_aggreg_prod_types)[elt_country][self.selected_target_year]
+                is_all = False
+                if isinstance(current_agg_pt, str) and current_agg_pt.strip().lower() == ALL_KEYWORD.lower():
+                    is_all = True
+                elif isinstance(current_agg_pt, (list, tuple, set)):
+                    if any(isinstance(x, str) and x.strip().lower() == ALL_KEYWORD.lower() for x in current_agg_pt):
+                        is_all = True
+                if is_all:
+                    avail_dict = eraa_data_descr.available_aggreg_prod_types.get(elt_country, {})
+                    ty_val = self.selected_target_year
+                    resolved_pts = (
+                        avail_dict.get(ty_val)
+                        or avail_dict.get(str(ty_val))
+                        or avail_dict.get(int(ty_val))
+                        or []
+                    )
+                    self.selected_prod_types[elt_country] = list(resolved_pts)
 
         # check that countries in aggreg. prod. types are not repeated, and known
         agg_pt_countries = list(self.selected_prod_types)
@@ -285,7 +301,9 @@ class UCRunParams:
         # add failure asset if not considered for some countries
         if add_failure_asset_if_missing:
             countries_with_added_failure = []
-            for country in self.selected_prod_types:
+            for country in self.selected_countries:
+                if country not in self.selected_prod_types or self.selected_prod_types[country] is None:
+                    self.selected_prod_types[country] = []
                 if ProdTypeNames.failure not in self.selected_prod_types[country]:
                     countries_with_added_failure.append(country)
                     self.selected_prod_types[country].append(ProdTypeNames.failure)
@@ -300,8 +318,13 @@ class UCRunParams:
                 # check can be done only if country keys are known
                 if elt_country in unknown_agg_pt_countries:
                     continue
+                avail_dict = eraa_data_descr.available_aggreg_prod_types.get(elt_country, {})
                 current_avail_aggreg_pts = (
-                    eraa_data_descr.available_aggreg_prod_types)[elt_country][self.selected_target_year]
+                    avail_dict.get(self.selected_target_year)
+                    or avail_dict.get(str(self.selected_target_year))
+                    or avail_dict.get(int(self.selected_target_year))
+                    or []
+                )
                 current_avail_aggreg_pt_set = set(current_avail_aggreg_pts)
                 current_agg_pt_set = set(current_agg_pt)
                 if len(current_agg_pt_set) < len(current_agg_pt):
@@ -318,7 +341,13 @@ class UCRunParams:
         useless_capas_vals_in_json_files = {}
         for country, capas_vals_tb_overw in self.capacities_tb_overwritten.items():
             updated_pts = list(capas_vals_tb_overw)
-            pts_in_eraa_data = eraa_data_descr.available_aggreg_prod_types[country][self.selected_target_year]
+            avail_dict = eraa_data_descr.available_aggreg_prod_types.get(country, {})
+            pts_in_eraa_data = (
+                avail_dict.get(self.selected_target_year)
+                or avail_dict.get(str(self.selected_target_year))
+                or avail_dict.get(int(self.selected_target_year))
+                or []
+            )
             # used prod. types must be both in ERAA data and in the set of selected ones for current run
             used_prod_types = set(pts_in_eraa_data).intersection(self.selected_prod_types[country])
             pts_with_useless_data = list(set(updated_pts) - used_prod_types)

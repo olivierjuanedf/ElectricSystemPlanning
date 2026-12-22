@@ -43,6 +43,7 @@ import json
 import logging
 import os
 import sys
+import time
 from typing import Dict, List, Optional
 
 from src.include_runner.investments_runner import (
@@ -144,6 +145,7 @@ def run_single_europe_simulation(
 
     pattern = os.path.join(sim_output_base_dir, "**", "uc-summary_*.json")
     before_files = set(glob.glob(pattern, recursive=True))
+    sim_start_time = time.time()
 
     print(f"\n[RUN] Launching simulation for {europe_name.upper()} (my_little_europe_lt_uc.py)...")
     print("-" * 70)
@@ -151,13 +153,16 @@ def run_single_europe_simulation(
     print("-" * 70)
 
     if return_code != 0:
-        print(f"\n[!] Simulation for {europe_name} failed with non-zero exit code ({return_code}).", file=sys.stderr)
+        print(f"\n[!] ERREUR : La simulation pour {europe_name} a échoué (statut d'optimisation non optimal, code {return_code}).", file=sys.stderr)
+        print("[!] Le problème est INFAISABLE : aucun coût financier ne peut être calculé.", file=sys.stderr)
+        print("[!] Diagnostic : vérifiez l'équilibre offre/demande et assurez-vous que l'actif 'failure' (défaillance) est actif.", file=sys.stderr)
         sys.exit(return_code)
 
-    summary_file = find_new_summary_file(before_files=before_files, output_base_dir=sim_output_base_dir)
+    summary_file = find_new_summary_file(before_files=before_files, output_base_dir=sim_output_base_dir, start_time=sim_start_time)
     if not summary_file or not os.path.isfile(summary_file):
-        print(f"[!] Warning: No summary file found for {europe_name} run.")
-        return None
+        print(f"\n[!] ERREUR : Aucun nouveau fichier de résumé généré pour {europe_name}.", file=sys.stderr)
+        print("[!] La simulation s'est terminée sans produire de solution optimale (INFAISABLE).", file=sys.stderr)
+        sys.exit(2)
 
     try:
         with open(summary_file, "r", encoding="utf-8") as f:
